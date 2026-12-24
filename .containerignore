@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+dev
+.git
+*.log
+Makefile
+README.md
+AGENTS.md
