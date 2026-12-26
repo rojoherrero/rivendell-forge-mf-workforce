@@ -1,9 +1,9 @@
+import { useEffect, type ReactNode } from "react";
 import createClient, { type Client, type ClientOptions, type Middleware } from "openapi-fetch";
-import type { ReactNode } from "react";
 import type { AuthContextValue, AuthUser, Role } from "forge_shell/auth";
 import type { ApiErrorInfo } from "forge_shell/api";
 import type { ToastContextValue, ToastTone } from "forge_shell/toast";
-import type { DrawerShellProps, ModalShellProps } from "forge_shell/ui";
+import type { ModalShellProps } from "forge_shell/ui";
 
 const DEV_USER: AuthUser = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -13,6 +13,14 @@ const DEV_USER: AuthUser = {
   status: "active",
   created_at: "2026-12-13T10:00:00Z",
   updated_at: "2026-12-13T10:00:00Z",
+};
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const MODAL_SIZE_CLASS: Record<NonNullable<ModalShellProps["size"]>, string> = {
+  md: "max-w-md",
+  lg: "max-w-2xl",
+  detail: "max-w-4xl",
 };
 
 export const ALL_ROLES: Role[] = ["steward", "master_smith", "smith", "patron"];
@@ -43,24 +51,30 @@ export function getApiOrigin(): string {
   return typeof window !== "undefined" ? window.location.origin : "http://localhost:8080";
 }
 
-const noopMiddleware: Middleware = {
+const authMiddleware: Middleware = {
   onRequest({ request }) {
+    if (MUTATING_METHODS.has(request.method.toUpperCase())) {
+      request.headers.set("X-Forge-CSRF", "1");
+    }
     return request;
   },
 };
 
 export function getAuthMiddleware(): Middleware {
-  return noopMiddleware;
+  return authMiddleware;
 }
 
 export function createAuthenticatedClient<Paths extends object>(
   options?: Omit<ClientOptions, "baseUrl">,
 ): Client<Paths> {
-  return createClient<Paths>({
+  const client = createClient<Paths>({
     baseUrl: getApiOrigin(),
+    credentials: "same-origin",
     fetch: (req) => globalThis.fetch(req),
     ...options,
   });
+  client.use(authMiddleware);
+  return client;
 }
 
 export function extractApiError(
@@ -81,78 +95,67 @@ export function extractApiError(
 export function ModalShell({
   ariaLabel,
   title,
+  titleAdornment,
   subtitle,
+  size = "md",
+  variant = "default",
   onClose,
   children,
 }: ModalShellProps): ReactNode {
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const borderClass =
+    variant === "danger" ? "border-crimson-500/45" : "border-forge-border";
+  const titleClass =
+    variant === "danger" ? "text-crimson-400" : "text-mithril-50";
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="w-full max-w-md rounded-2xl border border-forge-border bg-forge-obsidian p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-xl font-semibold text-mithril-50">
-              {title}
-            </h3>
-            {subtitle && <p className="text-xs text-mithril-300">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="text-mithril-400 hover:text-mithril-50"
-          >
-            ✕
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function DrawerShell({
-  ariaLabel,
-  title,
-  titleAdornment,
-  subtitle,
-  onClose,
-  children,
-}: DrawerShellProps): ReactNode {
-  return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end bg-black/65"
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
-    >
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-forge-border bg-forge-obsidian">
-        <div className="flex items-start justify-between border-b border-forge-border px-6 py-5">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-xl font-semibold text-mithril-50">
+      <div
+        className={`flex max-h-[90vh] w-full flex-col rounded-2xl border bg-forge-obsidian ${borderClass} ${MODAL_SIZE_CLASS[size]}`}
+      >
+        <div className="flex items-start justify-between border-b border-forge-border px-6 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className={`font-display text-xl font-semibold ${titleClass}`}>
                 {title}
-              </h2>
+              </h3>
               {titleAdornment}
             </div>
             {subtitle && (
-              <p className="mt-1 font-mono text-xs text-mithril-300">{subtitle}</p>
+              <p className="mt-1 truncate font-mono text-xs text-mithril-300">
+                {subtitle}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close drawer"
-            className="text-mithril-400 hover:text-mithril-50"
+            aria-label="Close modal"
+            className="ml-4 text-mithril-400 hover:text-mithril-50"
           >
             ✕
           </button>
         </div>
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
       </div>
     </div>
   );

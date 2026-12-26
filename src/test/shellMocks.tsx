@@ -3,7 +3,7 @@ import createClient, { type Client, type ClientOptions, type Middleware } from "
 import type { AuthContextValue, AuthUser, Role } from "forge_shell/auth";
 import type { ApiErrorInfo } from "forge_shell/api";
 import type { ToastContextValue, ToastTone } from "forge_shell/toast";
-import type { DrawerShellProps, ModalShellProps } from "forge_shell/ui";
+import type { ModalShellProps } from "forge_shell/ui";
 
 export const ALL_ROLES: Role[] = ["steward", "master_smith", "smith", "patron"];
 
@@ -115,36 +115,27 @@ export function extractApiError(
 export function ModalShell({
   ariaLabel,
   title,
+  titleAdornment,
   subtitle,
+  size = "md",
+  variant = "default",
   onClose,
   children,
 }: ModalShellProps): ReactNode {
   return (
-    <div role="dialog" aria-modal="true" aria-label={ariaLabel}>
-      <h3>{title}</h3>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={ariaLabel}
+      data-size={size}
+      data-variant={variant}
+    >
+      <div>
+        <h3>{title}</h3>
+        {titleAdornment}
+      </div>
       {subtitle && <p>{subtitle}</p>}
       <button type="button" onClick={onClose} aria-label="Close modal">
-        Close
-      </button>
-      {children}
-    </div>
-  );
-}
-
-export function DrawerShell({
-  ariaLabel,
-  title,
-  titleAdornment,
-  subtitle,
-  onClose,
-  children,
-}: DrawerShellProps): ReactNode {
-  return (
-    <div role="dialog" aria-modal="true" aria-label={ariaLabel}>
-      <h2>{title}</h2>
-      {titleAdornment}
-      {subtitle && <p>{subtitle}</p>}
-      <button type="button" onClick={onClose} aria-label="Close drawer">
         Close
       </button>
       {children}

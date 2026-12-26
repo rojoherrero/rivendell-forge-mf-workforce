@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SmithsPage } from "../../pages/SmithsPage";
-import { SmithDetailDrawer } from "./SmithDetailDrawer";
+import { SmithDetailModal } from "./SmithDetailModal";
 import {
   jsonResp,
   PATRON_USER,
   renderRemote,
   SAMPLE_SMITH,
+  SMITH_USER,
   STEWARD_USER,
 } from "../../test/testUtils";
 
@@ -16,7 +17,7 @@ describe("Workforce MFE — Smiths feature components", () => {
     vi.restoreAllMocks();
   });
 
-  it("allows steward to update availability and enrich smith profile in SmithDetailDrawer", async () => {
+  it("allows steward to update availability and enrich smith profile in SmithDetailModal", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
 
@@ -39,16 +40,29 @@ describe("Workforce MFE — Smiths feature components", () => {
       return new Response("not found", { status: 404 });
     });
 
-    renderRemote(<SmithDetailDrawer smith={SAMPLE_SMITH} onClose={onClose} />, {
+    renderRemote(<SmithDetailModal smith={SAMPLE_SMITH} onClose={onClose} />, {
       user: STEWARD_USER,
     });
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /Smith details for Celebrimbor/i,
+    });
+    expect(dialog).toHaveAttribute("data-size", "detail");
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(
+      screen.getByText(`identity_id: ${SAMPLE_SMITH.identity_id}`),
+    ).toBeInTheDocument();
 
     expect(await screen.findByLabelText(/Display Name/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^forging$/i }));
     expect(await screen.findByText(/Availability updated/i)).toBeInTheDocument();
 
+    // Add a specialty and remove an existing specialty to cover both toggle branches
     await user.click(screen.getByRole("button", { name: /^Blades$/i }));
+    await user.click(screen.getByRole("button", { name: /^Mithril Work$/i }));
+    await user.clear(screen.getByLabelText(/Display Name/i));
+    await user.type(screen.getByLabelText(/Display Name/i), "Lord Celebrimbor");
     await user.selectOptions(screen.getByLabelText(/Forge Rank/i), "master");
     await user.clear(screen.getByLabelText(/Artisan Lore & Bio/i));
     await user.type(
@@ -61,6 +75,79 @@ describe("Workforce MFE — Smiths feature components", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("displays API errors on failed availability or profile mutations in SmithDetailModal", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url, "http://localhost:8080");
+
+      if (
+        url.pathname === `/v1/smiths/${SAMPLE_SMITH.identity_id}/availability` &&
+        req.method === "PUT"
+      ) {
+        return jsonResp(
+          { code: "invalid_state", message: "Forge furnace offline" },
+          409,
+        );
+      }
+      if (
+        url.pathname === `/v1/smiths/${SAMPLE_SMITH.identity_id}` &&
+        req.method === "PATCH"
+      ) {
+        return jsonResp(
+          { code: "validation_error", message: "Invalid rank transition" },
+          422,
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    renderRemote(<SmithDetailModal smith={SAMPLE_SMITH} onClose={onClose} />, {
+      user: STEWARD_USER,
+    });
+
+    await user.click(screen.getByRole("button", { name: /^resting$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Forge furnace offline",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Save Profile/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Invalid rank transition",
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("allows a smith to edit own availability while keeping profile read-only", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url, "http://localhost:8080");
+      if (
+        url.pathname === `/v1/smiths/${SAMPLE_SMITH.identity_id}/availability` &&
+        req.method === "PUT"
+      ) {
+        return jsonResp({ ...SAMPLE_SMITH, availability: "resting" });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    renderRemote(<SmithDetailModal smith={SAMPLE_SMITH} onClose={vi.fn()} />, {
+      user: SMITH_USER,
+    });
+
+    expect(screen.getByText("Mithril Work")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Save Profile/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^resting$/i }));
+    expect(await screen.findByText(/Availability updated/i)).toBeInTheDocument();
+  });
+
   it("shows read-only view for patrons and deactivated notice for inactive smiths", async () => {
     const inactiveSmith = {
       ...SAMPLE_SMITH,
@@ -70,21 +157,25 @@ describe("Workforce MFE — Smiths feature components", () => {
     };
 
     renderRemote(
-      <SmithDetailDrawer smith={inactiveSmith} onClose={vi.fn()} />,
+      <SmithDetailModal smith={inactiveSmith} onClose={vi.fn()} />,
       { user: PATRON_USER },
     );
 
     expect(
       await screen.findByText(/This smith is deactivated and read-only/i),
     ).toBeInTheDocument();
+    expect(screen.getByText("Deactivated")).toBeInTheDocument();
     expect(screen.getByText(/No specialties recorded yet/i)).toBeInTheDocument();
     expect(screen.getByText(/No artisan notes yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only stewards, master smiths, or the smith themselves/i),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Save Profile/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("filters smiths by search, dropdowns, specialty chips, and opens detail drawer", async () => {
+  it("filters smiths by search, dropdowns, specialty chips, and opens detail modal", async () => {
     const user = userEvent.setup();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -144,6 +235,11 @@ describe("Workforce MFE — Smiths feature components", () => {
         name: /Smith details for Celebrimbor/i,
       }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Close drawer/i }));
+    await user.click(screen.getByRole("button", { name: /Close modal/i }));
+    expect(
+      screen.queryByRole("dialog", {
+        name: /Smith details for Celebrimbor/i,
+      }),
+    ).not.toBeInTheDocument();
   });
 });

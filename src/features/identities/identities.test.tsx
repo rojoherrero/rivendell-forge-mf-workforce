@@ -248,4 +248,69 @@ describe("Workforce MFE — Identities feature components", () => {
       await screen.findByText(/Syncing deactivation to Forge Roster/i),
     ).toBeInTheDocument();
   });
+
+  it("clears pending smiths sync timers on unmount and invalidates when timer fires", async () => {
+    const user = userEvent.setup();
+    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url, "http://localhost:8080");
+      if (url.pathname === "/v1/identities" && req.method === "GET") {
+        return jsonResp({ items: [SMITH_USER], total: 1 });
+      }
+      if (url.pathname === "/v1/identities" && req.method === "POST") {
+        return jsonResp(SMITH_USER, 201);
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    // 1) Let timer fire normally before unmount
+    const firstRender = renderRemote(<IdentitiesPage />, { user: STEWARD_USER });
+    const invalidateSpy1 = vi.spyOn(firstRender.queryClient, "invalidateQueries");
+    expect(await screen.findByText("Celebrimbor")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Onboard Identity/i }));
+    await user.type(screen.getByLabelText(/Email/i), "fire@rivendell.elf");
+    await user.type(screen.getByLabelText(/Display Name/i), "Ecthelion");
+    await user.type(
+      screen.getByLabelText(/Temporary Password/i),
+      "mithril-secret-pass",
+    );
+    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
+    expect(
+      await screen.findByText(/Syncing new smith to Forge Roster/i),
+    ).toBeInTheDocument();
+
+    await vi.waitFor(
+      () => {
+        expect(invalidateSpy1).toHaveBeenCalledWith({ queryKey: ["smiths"] });
+      },
+      { timeout: 1500 },
+    );
+    firstRender.unmount();
+
+    // 2) Unmount immediately after scheduling so timer is cleared and never fires
+    const secondRender = renderRemote(<IdentitiesPage />, { user: STEWARD_USER });
+    const invalidateSpy2 = vi.spyOn(secondRender.queryClient, "invalidateQueries");
+    expect(await screen.findByText("Celebrimbor")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Onboard Identity/i }));
+    await user.type(screen.getByLabelText(/Email/i), "cancel@rivendell.elf");
+    await user.type(screen.getByLabelText(/Display Name/i), "Glorfindel");
+    await user.type(
+      screen.getByLabelText(/Temporary Password/i),
+      "mithril-secret-pass",
+    );
+    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
+    expect(
+      await screen.findByText(/Syncing new smith to Forge Roster/i),
+    ).toBeInTheDocument();
+
+    secondRender.unmount();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(invalidateSpy2).not.toHaveBeenCalledWith({ queryKey: ["smiths"] });
+  });
 });

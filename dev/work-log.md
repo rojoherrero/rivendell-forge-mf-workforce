@@ -4,6 +4,26 @@ Chronological record of completed slices, refactors, verification results, and m
 
 ---
 
+## 2026-12-26 — Slice 10 Wave 3: `SmithDetailModal` SRP Split, Unmount Timer Cleanup & Shell SDK Parity
+
+### Summary of Changes
+- Synced contracts (`src/contracts/forge-shell-v1.d.ts`, `src/contracts/twilight-forge-theme.css`) via `make gen-contracts` to pick up `--color-mithril-400`, upgraded `ModalShellProps`, and removed `DrawerShell`.
+- Replaced `src/features/smiths/SmithDetailDrawer.tsx` (337 LOC) with a centered two-column `SmithDetailModal` split along SRP boundaries:
+  - `src/features/smiths/SmithDetailModal.tsx` (orchestrator modal using `ModalShell` with `size="detail"` and `titleAdornment={<StatusBadge status={smith.active} />}`),
+  - `src/features/smiths/SmithAvailabilityPanel.tsx` (Workshop Availability controls & badge),
+  - `src/features/smiths/SmithProfileForm.tsx` (profile editor form + `SmithReadOnlySummary`).
+- Updated `src/pages/SmithsPage.tsx` to render `SmithDetailModal`.
+- Updated `src/pages/IdentitiesPage.tsx` to track `scheduleSmithsSyncRefresh` timeout IDs via `useRef<number[]>([])`, remove each ID upon firing, and clear pending timers in unmount cleanup.
+- Upgraded `src/dev/shellStubs.tsx` (removed `DrawerShell`, upgraded `ModalShell` with `size`/`titleAdornment`/`variant`/Escape/backdrop dismissal, added `credentials: "same-origin"` and `X-Forge-CSRF: 1` middleware on mutating methods) and `src/test/shellMocks.tsx` (removed `DrawerShell`, upgraded `ModalShell` mock).
+- Updated and expanded Vitest suites (`src/features/smiths/smiths.test.tsx`, `src/features/identities/identities.test.tsx`) to cover `SmithDetailModal` flows, error states, and timer cleanup on unmount.
+
+### Metrics & Verification
+- **Checks:** `make typecheck`, `make lint`, `make coverage`, and `make build` all passed cleanly.
+- **Tests & Coverage:** **14/14** unit tests passing; **97.48%** line/statement coverage (92.64% branches; 100% across `src/features/smiths/`).
+- **LOC & Cleanliness:** Zero `DrawerShell` references remaining; max non-test `.ts`/`.tsx` file is **231 LOC** (`src/pages/WorkbenchPage.tsx`), `SmithDetailModal.tsx` is **177 LOC**.
+
+---
+
 ## 2026-12-24 — Slice 7.3: Workforce Microfrontend Remote (`mf_workforce`)
 
 ### Summary of Changes

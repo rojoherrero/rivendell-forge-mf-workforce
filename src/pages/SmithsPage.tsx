@@ -11,7 +11,7 @@ import {
   type Specialty,
 } from "../api/workforceClients";
 import { SmithCard } from "../features/smiths/SmithCard";
-import { SmithDetailDrawer } from "../features/smiths/SmithDetailDrawer";
+import { SmithDetailModal } from "../features/smiths/SmithDetailModal";
 import {
   SmithFilters,
   type SmithActiveFilter,
@@ -179,7 +179,7 @@ export function SmithsPage() {
       />
 
       {selectedSmith && (
-        <SmithDetailDrawer
+        <SmithDetailModal
           smith={selectedSmith}
           onClose={() => setSelectedSmith(null)}
         />

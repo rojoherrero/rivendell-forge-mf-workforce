@@ -1,6 +1,6 @@
 # `rivendell-forge-mf-workforce` — Workforce Microfrontend Remote
 
-![React 19 + TS](https://img.shields.io/badge/React-19%20%2B%20TS-61DAFB?logo=react&logoColor=black) ![Coverage](https://img.shields.io/badge/coverage-96.2%25-brightgreen) ![Runtime](https://img.shields.io/badge/runtime-MFE%20Remote%20%C2%B7%20SWS%20v3-6E56CF) ![License](https://img.shields.io/badge/license-MIT-blue)
+![React 19 + TS](https://img.shields.io/badge/React-19%20%2B%20TS-61DAFB?logo=react&logoColor=black) ![Coverage](https://img.shields.io/badge/coverage-97.5%25-brightgreen) ![Runtime](https://img.shields.io/badge/runtime-MFE%20Remote%20%C2%B7%20SWS%20v3-6E56CF) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 Independently deployable **@module-federation/vite** remote (`mf_workforce`) serving the **Forge Roster** (`/smiths`), **My Workbench** (`/me`), and **Steward Identity Directory** (`/admin/identities`) inside the Rivendell Forge Staff Console (`rivendell-forge-web`), packaged in an ultra-lean Rust `static-web-server` v3 container (`:8080`).
 

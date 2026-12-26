@@ -1,5 +1,5 @@
 import "../styles/remote.css";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { extractApiError } from "forge_shell/api";
@@ -29,6 +29,16 @@ export function IdentitiesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingRoles, setEditingRoles] = useState<Identity | null>(null);
   const [deactivating, setDeactivating] = useState<Identity | null>(null);
+  const syncTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of syncTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      syncTimersRef.current = [];
+    };
+  }, []);
 
   const query = useQuery({
     queryKey: ["identities", { statusFilter, roleFilter }],
@@ -54,9 +64,13 @@ export function IdentitiesPage() {
 
   function scheduleSmithsSyncRefresh(message: string) {
     pushToast("info", message, "Outbox → NATS JetStream → Smiths roster");
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      syncTimersRef.current = syncTimersRef.current.filter(
+        (id) => id !== timerId,
+      );
       void queryClient.invalidateQueries({ queryKey: ["smiths"] });
     }, 600);
+    syncTimersRef.current.push(timerId);
   }
 
   return (
