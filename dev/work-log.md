@@ -35,3 +35,6 @@ Chronological record of completed slices, refactors, verification results, and m
 ### Metrics & Verification
 - **Tests & Coverage (`make coverage`):** **11/11** unit tests passing; **96.18%** line/statement coverage (89.09% branches); max source file **337 LOC** (`src/features/smiths/SmithDetailDrawer.tsx`).
 - **OCI Image & Runtime:** **9.88 MB** OCI image (~9.9 MB RAM); verified `no-cache` on `/mf/workforce/remoteEntry.js`, `immutable` on hashed JS/CSS, `/readyz` OK, and full-stack E2E routing via Caddy `:8080`.
+
+### Post-E2E Browser Regression Fix
+- Updated `src/styles/remote.css` to `@import "tailwindcss/utilities" layer(utilities);` and wired `src/contracts/mfe-css-layers.ts` (`mfeCssLayersPlugin`) in `vite.config.ts` and `Makefile` `gen-contracts` so remote Tailwind v4 utilities never override Host or sibling MFE responsive `@media` rules (`97.5%` coverage, verified live in headless Chrome).

@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { federation } from "@module-federation/vite";
+import { mfeCssLayersPlugin } from "./src/contracts/mfe-css-layers";
 
 export default defineConfig(({ command, mode }) => {
   const isTest = mode === "test";
@@ -17,6 +18,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      mfeCssLayersPlugin(),
       ...(!useLocalShellStubs
         ? [
             federation({
