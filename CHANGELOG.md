@@ -4,6 +4,21 @@ Chronological record of completed slices, refactors, verification results, and m
 
 ---
 
+## 2026-12-27 — Slice 11 Wave 3: StrykerJS Mutation Testing & Workforce Test Hardening
+
+### Summary of Changes
+- Added `@stryker-mutator/core` (`10.2.0`) and `@stryker-mutator/vitest-runner` (`10.2.0`) to `devDependencies` and wired `npm run mutants` / `npm run mutants:diff` scripts in `package.json`.
+- Updated `Makefile` `gen-contracts` to sync the shared JSX UI-attribute ignorer (`src/contracts/stryker-jsx-ignorer.mjs`), added `make mutants` (StrykerJS + `update-mutation-badge.sh --from-stryker --min-score 85`) and `make mutants-diff` (`--incremental`), and configured `stryker.config.mjs` (Vitest `perTest` coverage analysis, `jsx-ui-attributes` ignorer, `concurrency: 4`, `thresholds: { high: 90, low: 85, break: 85 }`) across all 9 stateful page and modal components.
+- Updated `eslint.config.js`, `.gitignore`, `.containerignore`, and `README.md` (added `![Mutation]` badge and documented `make mutants` / `make mutants-diff`).
+- Split and expanded Vitest suites along SRP boundaries (`src/features/identities/identities.test.tsx`, `src/pages/IdentitiesPage.test.tsx`, `src/features/smiths/smiths.test.tsx`, `src/pages/SmithsPage.test.tsx`, `src/pages/WorkbenchPage.test.tsx`) plus `data-tone` toast mock and Testing Library `wrapper` support in `src/test/` to cover API error/204 fallbacks, trimmed request payloads, RBAC permission matrices, filter query params, client-side search, modal lifecycle, and smiths sync timer cleanup.
+
+### Metrics & Verification
+- **Mutation Score (`make mutants`):** **51.48% → 95.46%** (`484` killed, `0` timeout, `22` survived, `1` noCoverage, `24` ignored; `README.md` badge updated to `95.5%`).
+- **Tests & Coverage (`make coverage`):** **21/21** unit tests passing; **99.93%** line/statement coverage (**98.06%** branches, **100%** functions; `README.md` badge updated to `99.9%`).
+- **Checks & Image:** `make gen-contracts`, `make typecheck`, `make lint`, `make test`, `make coverage`, `make mutants`, `make mutants-diff`, `make build`, and `make build-image` (`localhost/rivendell-forge-mf-workforce:local`) all passed cleanly.
+
+---
+
 ## 2026-12-26 — Slice 10 Wave 3: `SmithDetailModal` SRP Split, Unmount Timer Cleanup & Shell SDK Parity
 
 ### Summary of Changes

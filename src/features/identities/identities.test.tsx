@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { IdentitiesPage } from "../../pages/IdentitiesPage";
 import { CreateIdentityModal } from "./CreateIdentityModal";
 import { DeactivateIdentityModal } from "./DeactivateIdentityModal";
 import { EditRolesModal } from "./EditRolesModal";
@@ -14,21 +13,43 @@ import {
   STEWARD_USER,
 } from "../../test/testUtils";
 
+function deferredResponse() {
+  let resolve!: (res: Response) => void;
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 describe("Workforce MFE — Identities feature components", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("validates empty roles and submits CreateIdentityModal", async () => {
+  it("validates roles, handles API errors/pending state, and submits trimmed CreateIdentityModal payload", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onCreated = vi.fn();
+    let attempt = 0;
+    let capturedBody: unknown = null;
+    const pending = deferredResponse();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(input);
       const url = new URL(req.url, "http://localhost:8080");
       if (url.pathname === "/v1/identities" && req.method === "POST") {
-        return jsonResp(SMITH_USER, 201);
+        attempt += 1;
+        capturedBody = await req.json();
+        if (attempt === 1) {
+          return jsonResp({ code: "conflict", message: "Email already exists" }, 409);
+        }
+        if (attempt === 2) {
+          return jsonResp({}, 500);
+        }
+        if (attempt === 3) {
+          return new Response(null, { status: 204 });
+        }
+        return pending.promise;
       }
       return new Response("not found", { status: 404 });
     });
@@ -37,29 +58,69 @@ describe("Workforce MFE — Identities feature components", () => {
       <CreateIdentityModal onClose={onClose} onCreated={onCreated} />,
     );
 
-    await user.type(screen.getByLabelText(/Email/i), "celebrimbor@rivendell.elf");
-    await user.type(screen.getByLabelText(/Display Name/i), "Celebrimbor");
-    await user.type(
-      screen.getByLabelText(/Temporary Password/i),
-      "mithril-forging-secret",
+    const emailInput = screen.getByLabelText(/Email/i);
+    const nameInput = screen.getByLabelText(/Display Name/i);
+    const passwordInput = screen.getByLabelText(/Temporary Password/i);
+    expect(emailInput).toHaveValue("");
+    expect(nameInput).toHaveValue("");
+    expect(passwordInput).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Multi-role toggle: add patron, remove smith, verify patron remains checked
+    await user.click(screen.getByLabelText("patron"));
+    await user.click(screen.getByLabelText("smith"));
+    expect(screen.getByLabelText("patron")).toBeChecked();
+    expect(screen.getByLabelText("smith")).not.toBeChecked();
+    await user.click(screen.getByLabelText("patron"));
+
+    await user.type(emailInput, "  celebrimbor@rivendell.elf  ");
+    await user.type(nameInput, "  Celebrimbor  ");
+    await user.type(passwordInput, "mithril-forging-secret");
+
+    const form = emailInput.closest("form")!;
+    expect(fireEvent.submit(form)).toBe(false);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Select at least one RBAC role/i,
     );
 
     await user.click(screen.getByLabelText("smith"));
     await user.click(screen.getByRole("button", { name: /Create Identity/i }));
-    expect(screen.getByText(/Select at least one RBAC role/i)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Email already exists");
 
-    await user.click(screen.getByLabelText("smith"));
     await user.click(screen.getByRole("button", { name: /Create Identity/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to create identity");
 
-    expect(onCreated).toHaveBeenCalledWith(SMITH_USER);
+    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to create identity");
+
+    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Creating..." })).toBeDisabled();
+    });
+
+    pending.resolve(jsonResp(SMITH_USER, 201));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(SMITH_USER));
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(capturedBody).toEqual({
+      email: "celebrimbor@rivendell.elf",
+      display_name: "Celebrimbor",
+      password: "mithril-forging-secret",
+      roles: ["smith"],
+    });
   });
 
-  it("validates empty roles, shows API error, and saves roles in EditRolesModal", async () => {
+  it("validates roles, handles API errors/pending state, and saves roles in EditRolesModal", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onUpdated = vi.fn();
     let attempt = 0;
+    let capturedBody: unknown = null;
+    const pending = deferredResponse();
+    const dualRoleIdentity = {
+      ...STEWARD_USER,
+      roles: ["steward", "smith"] as ("steward" | "smith")[],
+    };
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(input);
@@ -69,55 +130,115 @@ describe("Workforce MFE — Identities feature components", () => {
         req.method === "PUT"
       ) {
         attempt += 1;
+        capturedBody = await req.json();
         if (attempt === 1) {
           return jsonResp(
             { code: "conflict", message: "last active steward protected" },
             409,
           );
         }
-        return jsonResp({
-          ...STEWARD_USER,
-          roles: ["steward", "master_smith"],
-        });
+        if (attempt === 2) {
+          return jsonResp({}, 500);
+        }
+        if (attempt === 3) {
+          return new Response(null, { status: 204 });
+        }
+        return pending.promise;
       }
       return new Response("not found", { status: 404 });
     });
 
     renderRemote(
       <EditRolesModal
-        identity={STEWARD_USER}
+        identity={dualRoleIdentity}
         onClose={onClose}
         onUpdated={onUpdated}
       />,
     );
 
+    expect(
+      screen.getByRole("dialog", { name: "Edit roles for Elrond" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Elrond (elrond@rivendell.elf)")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
     await user.click(screen.getByLabelText("steward"));
-    await user.click(screen.getByRole("button", { name: /Save Roles/i }));
-    expect(screen.getByText(/At least one role is required/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("smith")).toBeChecked();
+    expect(screen.getByLabelText("steward")).not.toBeChecked();
+    await user.click(screen.getByLabelText("smith"));
+
+    const form = screen.getByLabelText("smith").closest("form")!;
+    expect(fireEvent.submit(form)).toBe(false);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /At least one role is required/i,
+    );
 
     await user.click(screen.getByLabelText("master_smith"));
     await user.click(screen.getByRole("button", { name: /Save Roles/i }));
-    expect(
-      await screen.findByText(/last active steward protected/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /last active steward protected/i,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Save Roles/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to update roles",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Save Roles/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to update roles",
+    );
 
     await user.click(screen.getByLabelText("steward"));
     await user.click(screen.getByRole("button", { name: /Save Roles/i }));
-    expect(onUpdated).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+    });
+
+    const updatedIdentity = {
+      ...STEWARD_USER,
+      roles: ["master_smith", "steward"] as ("master_smith" | "steward")[],
+    };
+    pending.resolve(jsonResp(updatedIdentity));
+    await waitFor(() =>
+      expect(onUpdated).toHaveBeenCalledWith(
+        updatedIdentity,
+        dualRoleIdentity.roles,
+      ),
+    );
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(capturedBody).toEqual({ roles: ["master_smith", "steward"] });
   });
 
-  it("submits deactivation reason in DeactivateIdentityModal", async () => {
+  it("handles API errors, pending state, and submits trimmed reason in DeactivateIdentityModal", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onDeactivated = vi.fn();
     const deactivated = { ...SMITH_USER, status: "deactivated" as const };
+    let attempt = 0;
+    let capturedBody: unknown = null;
+    const pending = deferredResponse();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(input);
       const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === `/v1/identities/${SMITH_USER.id}/deactivate`) {
-        return jsonResp(deactivated);
+      if (
+        url.pathname === `/v1/identities/${SMITH_USER.id}/deactivate` &&
+        req.method === "POST"
+      ) {
+        attempt += 1;
+        capturedBody = await req.json();
+        if (attempt === 1) {
+          return jsonResp({ code: "conflict", message: "Already deactivated" }, 409);
+        }
+        if (attempt === 2) {
+          return jsonResp({}, 500);
+        }
+        if (attempt === 3) {
+          return new Response(null, { status: 204 });
+        }
+        return pending.promise;
       }
       return new Response("not found", { status: 404 });
     });
@@ -130,14 +251,35 @@ describe("Workforce MFE — Identities feature components", () => {
       />,
     );
 
-    await user.type(
-      screen.getByLabelText(/Reason/i),
-      "Departed to the Grey Havens",
-    );
-    await user.click(screen.getByRole("button", { name: /^Deactivate$/i }));
+    const reasonInput = screen.getByLabelText(/Reason/i);
+    expect(reasonInput).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    expect(onDeactivated).toHaveBeenCalledWith(deactivated);
+    await user.type(reasonInput, "  Departed to the Grey Havens  ");
+    await user.click(screen.getByRole("button", { name: /^Deactivate$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Already deactivated");
+
+    await user.click(screen.getByRole("button", { name: /^Deactivate$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to deactivate identity",
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Deactivate$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to deactivate identity",
+    );
+
+    const form = reasonInput.closest("form")!;
+    expect(fireEvent.submit(form)).toBe(false);
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Deactivating..." })).toBeDisabled();
+    });
+
+    pending.resolve(jsonResp(deactivated));
+    await waitFor(() => expect(onDeactivated).toHaveBeenCalledWith(deactivated));
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(capturedBody).toEqual({ reason: "Departed to the Grey Havens" });
   });
 
   it("renders loading, error, and inactive rows in IdentityTable", () => {
@@ -178,139 +320,5 @@ describe("Workforce MFE — Identities feature components", () => {
     expect(
       screen.queryByRole("button", { name: /Deactivate/i }),
     ).not.toBeInTheDocument();
-  });
-
-  it("filters identities and triggers smiths sync toast on worker onboarding/roles/deactivation", async () => {
-    const user = userEvent.setup();
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/identities" && req.method === "GET") {
-        return jsonResp({ items: [SMITH_USER], total: 1 });
-      }
-      if (url.pathname === "/v1/identities" && req.method === "POST") {
-        return jsonResp(SMITH_USER, 201);
-      }
-      if (
-        url.pathname === `/v1/identities/${SMITH_USER.id}/roles` &&
-        req.method === "PUT"
-      ) {
-        return jsonResp({ ...SMITH_USER, roles: ["master_smith"] });
-      }
-      if (url.pathname === `/v1/identities/${SMITH_USER.id}/deactivate`) {
-        return jsonResp({ ...SMITH_USER, status: "deactivated" });
-      }
-      return new Response("not found", { status: 404 });
-    });
-
-    renderRemote(<IdentitiesPage />, { user: STEWARD_USER });
-
-    expect(await screen.findByText("Celebrimbor")).toBeInTheDocument();
-    expect(screen.getByText("1 account")).toBeInTheDocument();
-
-    await user.selectOptions(
-      screen.getByLabelText(/Filter identities by status/i),
-      "active",
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/Filter identities by role/i),
-      "smith",
-    );
-
-    await user.click(screen.getByRole("button", { name: /Onboard Identity/i }));
-    await user.type(screen.getByLabelText(/Email/i), "new@rivendell.elf");
-    await user.type(screen.getByLabelText(/Display Name/i), "Fingolfin");
-    await user.type(
-      screen.getByLabelText(/Temporary Password/i),
-      "mithril-secret-pass",
-    );
-    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
-    expect(
-      await screen.findByText(/Syncing new smith to Forge Roster/i),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^Roles$/i }));
-    await user.click(screen.getByRole("button", { name: /Save Roles/i }));
-    expect(
-      await screen.findByText(/Syncing role change to Forge Roster/i),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^Deactivate$/i }));
-    const dialog = await screen.findByRole("dialog", {
-      name: /Deactivate Celebrimbor/i,
-    });
-    const submitBtn = dialog.querySelector(
-      'button[type="submit"]',
-    ) as HTMLButtonElement;
-    await user.click(submitBtn);
-    expect(
-      await screen.findByText(/Syncing deactivation to Forge Roster/i),
-    ).toBeInTheDocument();
-  });
-
-  it("clears pending smiths sync timers on unmount and invalidates when timer fires", async () => {
-    const user = userEvent.setup();
-    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
-
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input instanceof Request ? input : new Request(input);
-      const url = new URL(req.url, "http://localhost:8080");
-      if (url.pathname === "/v1/identities" && req.method === "GET") {
-        return jsonResp({ items: [SMITH_USER], total: 1 });
-      }
-      if (url.pathname === "/v1/identities" && req.method === "POST") {
-        return jsonResp(SMITH_USER, 201);
-      }
-      return new Response("not found", { status: 404 });
-    });
-
-    // 1) Let timer fire normally before unmount
-    const firstRender = renderRemote(<IdentitiesPage />, { user: STEWARD_USER });
-    const invalidateSpy1 = vi.spyOn(firstRender.queryClient, "invalidateQueries");
-    expect(await screen.findByText("Celebrimbor")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Onboard Identity/i }));
-    await user.type(screen.getByLabelText(/Email/i), "fire@rivendell.elf");
-    await user.type(screen.getByLabelText(/Display Name/i), "Ecthelion");
-    await user.type(
-      screen.getByLabelText(/Temporary Password/i),
-      "mithril-secret-pass",
-    );
-    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
-    expect(
-      await screen.findByText(/Syncing new smith to Forge Roster/i),
-    ).toBeInTheDocument();
-
-    await vi.waitFor(
-      () => {
-        expect(invalidateSpy1).toHaveBeenCalledWith({ queryKey: ["smiths"] });
-      },
-      { timeout: 1500 },
-    );
-    firstRender.unmount();
-
-    // 2) Unmount immediately after scheduling so timer is cleared and never fires
-    const secondRender = renderRemote(<IdentitiesPage />, { user: STEWARD_USER });
-    const invalidateSpy2 = vi.spyOn(secondRender.queryClient, "invalidateQueries");
-    expect(await screen.findByText("Celebrimbor")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Onboard Identity/i }));
-    await user.type(screen.getByLabelText(/Email/i), "cancel@rivendell.elf");
-    await user.type(screen.getByLabelText(/Display Name/i), "Glorfindel");
-    await user.type(
-      screen.getByLabelText(/Temporary Password/i),
-      "mithril-secret-pass",
-    );
-    await user.click(screen.getByRole("button", { name: /Create Identity/i }));
-    expect(
-      await screen.findByText(/Syncing new smith to Forge Roster/i),
-    ).toBeInTheDocument();
-
-    secondRender.unmount();
-    expect(clearTimeoutSpy).toHaveBeenCalled();
-
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(invalidateSpy2).not.toHaveBeenCalledWith({ queryKey: ["smiths"] });
   });
 });
