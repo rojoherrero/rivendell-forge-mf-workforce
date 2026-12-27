@@ -1,4 +1,4 @@
-# Work Log — `rivendell-forge-mf-workforce`
+# Changelog — `rivendell-forge-mf-workforce`
 
 Chronological record of completed slices, refactors, verification results, and metrics for the Workforce Microfrontend Remote (React 19 + TypeScript + Vite Module Federation).
 

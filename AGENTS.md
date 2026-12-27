@@ -1,6 +1,6 @@
 # Engineering Guidelines — `rivendell-forge-mf-workforce`
 
-Workforce Microfrontend Remote (`mf_workforce`) for **The Forge of Rivendell**, routed at `/mf/workforce/*` behind the `:8080` gateway per [ADR 0013](../rivendell-forge-docs/docs/adr/0013-microfrontends-architecture.md) and [Spec 007](../rivendell-forge-docs/specs/007-microfrontends.md).
+Workforce Microfrontend Remote (`mf_workforce`) for **The Forge of Rivendell**, routed at `/mf/workforce/*` behind the `:8080` gateway per [ADR 0013](../rivendell-forge-docs/adr/0013-microfrontends-architecture.md) and [Spec 007](../rivendell-forge-docs/specs/007-microfrontends.md).
 
 ## Architectural Rules
 
