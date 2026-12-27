@@ -73,12 +73,14 @@ export function renderRemote(
   });
   return {
     queryClient,
-    ...render(
-      <QueryClientProvider client={queryClient}>
-        <MockToastProvider>
-          <MemoryRouter>{ui}</MemoryRouter>
-        </MockToastProvider>
-      </QueryClientProvider>,
-    ),
+    ...render(ui, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MockToastProvider>
+            <MemoryRouter>{children}</MemoryRouter>
+          </MockToastProvider>
+        </QueryClientProvider>
+      ),
+    }),
   };
 }
